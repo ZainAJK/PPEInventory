@@ -1,0 +1,137 @@
+@page "/"
+@attribute [Authorize]
+@inject InventoryService InventoryService
+
+<PageTitle>Dashboard</PageTitle>
+
+<div class="page-header">
+    <div>
+        <h1>Dashboard</h1>
+        <p>Project-wise stock overview with purchase, issue, return, and balance.</p>
+    </div>
+
+</div>
+
+@if (loading)
+{
+    <div class="loading">Loading dashboard...</div>
+}
+else if (summary is not null)
+{
+    <div class="cards">
+        <div class="card kpi">
+            <span>Total Items</span>
+            <strong>@summary.TotalItems.ToString("N0")</strong>
+        </div>
+
+        <div class="card kpi">
+            <span>Total Projects</span>
+            <strong>@summary.TotalProjects.ToString("N0")</strong>
+        </div>
+
+        <div class="card kpi">
+            <span>Purchased Qty</span>
+            <strong>@summary.TotalPurchased.ToString("N2")</strong>
+        </div>
+
+        <div class="card kpi">
+            <span>Issued Qty</span>
+            <strong>@summary.TotalIssued.ToString("N2")</strong>
+        </div>
+
+        <div class="card kpi">
+            <span>Returned Qty</span>
+            <strong>@summary.TotalReturned.ToString("N2")</strong>
+        </div>
+
+        <div class="card kpi accent">
+            <span>Current Balance</span>
+            <strong>@summary.CurrentBalance.ToString("N2")</strong>
+        </div>
+    </div>
+
+    @if (isAdmin)
+    {
+        <div class="panel">
+            <div class="panel-header">
+                <div>
+                    <h2>Database Backup</h2>
+                    <p>Download a backup copy of the SQLite database.</p>
+                </div>
+
+                <a class="btn primary" href="/admin/database-backup" target="_blank">
+                    Backup Database
+                </a>
+            </div>
+        </div>
+    }
+
+    <div class="panel">
+        <div class="panel-header">
+            <div>
+                <h2>Stock Balance</h2>
+                <p>Showing latest project-wise item balances.</p>
+            </div>
+        </div>
+
+        @if (summary.StockRows.Count == 0)
+        {
+            <div class="empty-state compact">
+                <h3>No stock entries yet</h3>
+                <p>Add purchase entries to start building stock balances.</p>
+            </div>
+        }
+        else
+        {
+            <div class="table-wrap">
+                <table class="data-table">
+                    <thead>
+                        <tr>
+                            <th>Project</th>
+                            <th>Code</th>
+                            <th>Item</th>
+                            <th>Unit</th>
+                            <th class="num">Purchased</th>
+                            <th class="num">Issued</th>
+                            <th class="num">Returned</th>
+                            <th class="num">Balance</th>
+                        </tr>
+                    </thead>
+
+                    <tbody>
+                        @foreach (var row in summary.StockRows)
+                        {
+                            <tr>
+                                <td>@row.ProjectName</td>
+                                <td>@row.ItemCode</td>
+                                <td>@row.ItemTitle</td>
+                                <td>@row.Unit</td>
+                                <td class="num">@row.Purchased.ToString("N2")</td>
+                                <td class="num">@row.Issued.ToString("N2")</td>
+                                <td class="num">@row.Returned.ToString("N2")</td>
+                                <td class="num strong">@row.Balance.ToString("N2")</td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        }
+    </div>
+}
+
+@code {
+    private bool loading = true;
+    private bool isAdmin;
+    private DashboardSummary? summary;
+
+    protected override async Task OnInitializedAsync()
+    {
+        var currentUser = await InventoryService.CurrentUserAsync();
+
+        isAdmin = currentUser.Role == AppRoles.Admin;
+
+        summary = await InventoryService.GetDashboardSummaryAsync();
+
+        loading = false;
+    }
+}

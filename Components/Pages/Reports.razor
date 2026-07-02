@@ -1,0 +1,131 @@
+@page "/reports"
+@attribute [Authorize]
+@inject InventoryService InventoryService
+
+<PageTitle>Reports</PageTitle>
+
+<div class="page-header">
+    <div>
+        <h1>Reports</h1>
+        <p>View stock reports and worker issue reports.</p>
+    </div>
+
+</div>
+
+
+
+<div class="panel">
+    <div class="panel-header">
+        <div>
+            <h2>Worker Issue Report</h2>
+            <p>See which item was issued to which worker.</p>
+        </div>
+    </div>
+
+    <div class="form-grid compact-filters">
+        <label>
+            Project
+            <select class="input" value="@workerReportProjectId" @onchange="WorkerReportProjectChangedAsync">
+                <option value="0">All Projects</option>
+                @foreach (var project in projects)
+                {
+                    <option value="@project.Id">@project.ProjectName</option>
+                }
+            </select>
+        </label>
+        <label>
+            Worker
+            <InputSelect class="input" @bind-Value="workerReportWorkerId">
+                <option value="0">All Workers</option>
+                @foreach (var worker in reportWorkers)
+                {
+                    <option value="@worker.Id">@worker.WorkerName - @worker.CNIC</option>
+                }
+            </InputSelect>
+        </label>
+        <label>From Date<InputDate class="input" @bind-Value="fromDate" /></label>
+        <label>To Date<InputDate class="input" @bind-Value="toDate" /></label>
+        <div class="form-actions"><button class="btn primary" @onclick="LoadWorkerReportAsync">View Worker Report</button></div>
+    </div>
+
+    @if (workerLoading)
+    {
+        <div class="loading">Loading worker report...</div>
+    }
+    else if (workerRows.Count == 0)
+    {
+        <div class="empty-state compact"><h3>No worker issue data found</h3><p>Worker issue report will appear after issue entries.</p></div>
+    }
+    else
+    {
+        <div class="report-summary">
+            <div><span>Total Issue Entries</span><strong>@workerRows.Count.ToString("N0")</strong></div>
+            <div><span>Total Issued Qty</span><strong>@workerRows.Sum(x => x.Quantity).ToString("N2")</strong></div>
+        </div>
+        <div class="table-wrap">
+            <table class="data-table">
+                <thead><tr><th>Date</th><th>Project</th><th>Worker</th><th>CNIC</th><th>Code</th><th>Item</th><th>Unit</th><th class="num">Quantity</th></tr></thead>
+                <tbody>
+                    @foreach (var row in workerRows)
+                    {
+                        <tr>
+                            <td>@row.Date.ToString("dd-MMM-yyyy")</td><td>@row.ProjectName</td><td>@row.WorkerName</td><td>@row.WorkerCNIC</td><td>@row.ItemCode</td><td>@row.ItemTitle</td><td>@row.Unit</td><td class="num">@row.Quantity.ToString("N2")</td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    }
+</div>
+
+@code {
+    private List<StockBalanceRow> stockRows = [];
+    private List<WorkerIssueReportRow> workerRows = [];
+    private List<Project> projects = [];
+    private List<Worker> reportWorkers = [];
+    private bool stockLoading = true;
+    private bool workerLoading = true;
+    private bool isAdmin;
+    private int selectedProjectId;
+    private int workerReportProjectId;
+    private int workerReportWorkerId;
+    private DateTime? fromDate;
+    private DateTime? toDate;
+
+    private string ReportTitle => selectedProjectId == 0 ? "All Projects" : projects.FirstOrDefault(x => x.Id == selectedProjectId)?.ProjectName ?? "Selected Project";
+
+    protected override async Task OnInitializedAsync()
+    {
+        var currentUser = await InventoryService.CurrentUserAsync();
+        isAdmin = currentUser.Role == AppRoles.Admin;
+        projects = await InventoryService.GetProjectsForCurrentUserAsync();
+        reportWorkers = await InventoryService.GetWorkersAsync(take: 500);
+        await LoadStockReportAsync();
+        await LoadWorkerReportAsync();
+    }
+
+    private async Task LoadStockReportAsync()
+    {
+        stockLoading = true;
+        stockRows = await InventoryService.GetStockRowsAsync(take: 1000, projectId: selectedProjectId == 0 ? null : selectedProjectId);
+        stockLoading = false;
+    }
+
+    private async Task WorkerReportProjectChangedAsync(ChangeEventArgs e)
+    {
+        if (int.TryParse(e.Value?.ToString(), out var projectId)) workerReportProjectId = projectId;
+        workerReportWorkerId = 0;
+        reportWorkers = await InventoryService.GetWorkersAsync(projectId: workerReportProjectId == 0 ? null : workerReportProjectId, take: 500);
+    }
+
+    private async Task LoadWorkerReportAsync()
+    {
+        workerLoading = true;
+        workerRows = await InventoryService.GetWorkerIssueReportAsync(
+            projectId: workerReportProjectId == 0 ? null : workerReportProjectId,
+            workerId: workerReportWorkerId == 0 ? null : workerReportWorkerId,
+            fromDate: fromDate,
+            toDate: toDate);
+        workerLoading = false;
+    }
+}

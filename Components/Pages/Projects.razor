@@ -1,0 +1,130 @@
+@page "/projects"
+@attribute [Authorize(Roles = "Admin")]
+@inject InventoryService InventoryService
+@inject IJSRuntime JS
+
+<PageTitle>Projects</PageTitle>
+
+<div class="page-header">
+    <div>
+        <h1>Projects</h1>
+        <p>Create projects and use them for project-wise stock control.</p>
+    </div>
+</div>
+
+@if (!string.IsNullOrWhiteSpace(message))
+{
+    <div class="alert @(success ? "success" : "error")">@message</div>
+}
+
+<div class="panel">
+    <div class="panel-header"><div><h2>@(editingProjectId.HasValue ? "Edit Project" : "Add Project")</h2><p>Each project user and worker can be assigned to one project.</p></div></div>
+
+    <EditForm Model="projectForm" OnValidSubmit="SaveProjectAsync" class="form-grid">
+        <DataAnnotationsValidator />
+        <ValidationSummary />
+
+        <label>Project Name<InputText class="input" @bind-Value="projectForm.ProjectName" /></label>
+        <label>Project Code<InputText class="input" @bind-Value="projectForm.ProjectCode" /></label>
+
+        @if (editingProjectId.HasValue)
+        {
+            <label>
+                Status
+                <InputSelect class="input" @bind-Value="projectForm.IsActive">
+                    <option value="true">Active</option>
+                    <option value="false">Inactive</option>
+                </InputSelect>
+            </label>
+        }
+
+        <div class="form-actions">
+            @if (editingProjectId.HasValue)
+            {
+                <button type="button" class="btn" @onclick="CancelEdit">Cancel Edit</button>
+            }
+            <button type="submit" class="btn primary">@(editingProjectId.HasValue ? "Update Project" : "Save Project")</button>
+        </div>
+    </EditForm>
+</div>
+
+<div class="panel">
+    <div class="panel-header"><div><h2>Project List</h2><p>Projects with entries, users, or workers cannot be deleted.</p></div></div>
+    <div class="table-wrap">
+        <table class="data-table">
+            <thead><tr><th>Project Name</th><th>Project Code</th><th>Status</th><th class="action-col wide">Action</th></tr></thead>
+            <tbody>
+                @foreach (var project in projects)
+                {
+                    <tr>
+                        <td>@project.ProjectName</td>
+                        <td>@project.ProjectCode</td>
+                        <td>@(project.IsActive ? "Active" : "Inactive")</td>
+                        <td class="action-col wide">
+                            <button type="button" class="btn small" @onclick="() => EditProject(project)">Edit</button>
+                            <button type="button" class="btn danger small" @onclick="() => DeleteProjectAsync(project.Id)">Delete</button>
+                        </td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+    </div>
+</div>
+
+@code {
+    private Project projectForm = new();
+    private List<Project> projects = [];
+    private string? message;
+    private bool success;
+    private int? editingProjectId;
+
+    protected override async Task OnInitializedAsync()
+    {
+        projects = await InventoryService.GetAllProjectsAsync();
+    }
+
+    private async Task SaveProjectAsync()
+    {
+        if (editingProjectId.HasValue)
+        {
+            var confirmed = await JS.InvokeAsync<bool>("confirm", "Are you sure you want to update this project?");
+            if (!confirmed) return;
+        }
+
+        var result = editingProjectId.HasValue
+            ? await InventoryService.UpdateProjectAsync(projectForm)
+            : await InventoryService.AddProjectAsync(projectForm);
+
+        success = result.Success;
+        message = result.Message;
+        if (result.Success)
+        {
+            CancelEdit();
+            projects = await InventoryService.GetAllProjectsAsync();
+        }
+    }
+
+    private void EditProject(Project project)
+    {
+        editingProjectId = project.Id;
+        projectForm = new Project { Id = project.Id, ProjectName = project.ProjectName, ProjectCode = project.ProjectCode, IsActive = project.IsActive };
+        message = null;
+    }
+
+    private void CancelEdit()
+    {
+        editingProjectId = null;
+        projectForm = new Project { IsActive = true };
+    }
+
+    private async Task DeleteProjectAsync(int id)
+    {
+        var confirmed = await JS.InvokeAsync<bool>("confirm", "Are you sure you want to delete this project?");
+        if (!confirmed) return;
+
+        var result = await InventoryService.DeleteProjectAsync(id);
+        success = result.Success;
+        message = result.Message;
+        projects = await InventoryService.GetAllProjectsAsync();
+    }
+}

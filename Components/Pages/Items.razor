@@ -1,0 +1,186 @@
+@page "/items"
+@attribute [Authorize(Roles = "Admin,Purchase")]
+@inject InventoryService InventoryService
+@inject IJSRuntime JS
+
+<PageTitle>Items</PageTitle>
+
+<div class="page-header">
+    <div>
+        <h1>Items</h1>
+        <p>Manage item master data imported from Excel and add new items when required.</p>
+    </div>
+</div>
+
+@if (!string.IsNullOrWhiteSpace(message))
+{
+    <div class="alert @(success ? "success" : "error")">@message</div>
+}
+
+<div class="panel">
+    <div class="panel-header">
+        <div>
+            <h2>@(editingItemId.HasValue ? "Edit Item" : "Add New Item")</h2>
+            <p>Item code cannot be duplicated.</p>
+        </div>
+    </div>
+
+    <EditForm Model="itemForm" OnValidSubmit="SaveItemAsync" class="form-grid">
+        <DataAnnotationsValidator />
+        <ValidationSummary />
+
+        <label>Item Code<InputText class="input" @bind-Value="itemForm.ItemCode" /></label>
+        <label>Item Title<InputText class="input" @bind-Value="itemForm.ItemTitle" /></label>
+        <label>Unit<InputText class="input" @bind-Value="itemForm.Unit" /></label>
+
+        @if (editingItemId.HasValue)
+        {
+            <label>
+                Status
+                <InputSelect class="input" @bind-Value="itemForm.IsActive">
+                    <option value="true">Active</option>
+                    <option value="false">Inactive</option>
+                </InputSelect>
+            </label>
+        }
+
+        <div class="form-actions">
+            @if (editingItemId.HasValue)
+            {
+                <button type="button" class="btn" @onclick="CancelEdit">Cancel Edit</button>
+            }
+            <button type="submit" class="btn primary">@(editingItemId.HasValue ? "Update Item" : "Save Item")</button>
+        </div>
+    </EditForm>
+</div>
+
+<div class="panel">
+    <div class="panel-header">
+        <div>
+            <h2>Item List</h2>
+            <p>Total active items: @totalItems.ToString("N0"). Search by item code or title.</p>
+        </div>
+        <form class="search-row" @onsubmit="LoadItemsAsync" @onsubmit:preventDefault="true">
+            <input class="input" placeholder="Search item..." @bind="search" @bind:event="oninput" />
+            <button class="btn" type="submit">Search</button>
+        </form>
+    </div>
+
+    @if (loading)
+    {
+        <div class="loading">Loading items...</div>
+    }
+    else
+    {
+        <div class="table-wrap">
+            <table class="data-table">
+                <thead>
+                    <tr>
+                        <th>Code</th>
+                        <th>Item Title</th>
+                        <th>Unit</th>
+                        <th>Status</th>
+                        @if (isAdmin)
+                        {
+                            <th class="action-col wide">Action</th>
+                        }
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var item in items)
+                    {
+                        <tr>
+                            <td>@item.ItemCode</td>
+                            <td>@item.ItemTitle</td>
+                            <td>@item.Unit</td>
+                            <td>@(item.IsActive ? "Active" : "Inactive")</td>
+                            @if (isAdmin)
+                            {
+                                <td class="action-col wide">
+                                    <button type="button" class="btn small" @onclick="() => EditItem(item)">Edit</button>
+                                    <button type="button" class="btn danger small" @onclick="() => DeleteItemAsync(item.Id)">Delete</button>
+                                </td>
+                            }
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+        <p class="hint">Only the first 150 matching records are shown to keep the screen fast.</p>
+    }
+</div>
+
+@code {
+    private InventoryItem itemForm = new() { Unit = "Nos" };
+    private List<InventoryItem> items = [];
+    private string? search;
+    private string? message;
+    private bool success;
+    private bool isAdmin;
+    private bool loading = true;
+    private int totalItems;
+    private int? editingItemId;
+
+    protected override async Task OnInitializedAsync()
+    {
+        var currentUser = await InventoryService.CurrentUserAsync();
+        isAdmin = currentUser.Role == AppRoles.Admin;
+        totalItems = await InventoryService.GetTotalItemCountAsync();
+        await LoadItemsAsync();
+    }
+
+    private async Task LoadItemsAsync()
+    {
+        loading = true;
+        items = await InventoryService.GetItemsAsync(search, 150);
+        loading = false;
+    }
+
+    private async Task SaveItemAsync()
+    {
+        if (editingItemId.HasValue)
+        {
+            var confirmed = await JS.InvokeAsync<bool>("confirm", "Are you sure you want to update this item?");
+            if (!confirmed) return;
+        }
+
+        var result = editingItemId.HasValue
+            ? await InventoryService.UpdateItemAsync(itemForm)
+            : await InventoryService.AddItemAsync(itemForm);
+
+        success = result.Success;
+        message = result.Message;
+
+        if (result.Success)
+        {
+            CancelEdit();
+            totalItems = await InventoryService.GetTotalItemCountAsync();
+            await LoadItemsAsync();
+        }
+    }
+
+    private void EditItem(InventoryItem item)
+    {
+        editingItemId = item.Id;
+        itemForm = new InventoryItem { Id = item.Id, ItemCode = item.ItemCode, ItemTitle = item.ItemTitle, Unit = item.Unit, IsActive = item.IsActive };
+        message = null;
+    }
+
+    private void CancelEdit()
+    {
+        editingItemId = null;
+        itemForm = new InventoryItem { Unit = "Nos", IsActive = true };
+    }
+
+    private async Task DeleteItemAsync(int id)
+    {
+        var confirmed = await JS.InvokeAsync<bool>("confirm", "Are you sure you want to delete this item?");
+        if (!confirmed) return;
+
+        var result = await InventoryService.DeleteItemAsync(id);
+        success = result.Success;
+        message = result.Message;
+        totalItems = await InventoryService.GetTotalItemCountAsync();
+        await LoadItemsAsync();
+    }
+}

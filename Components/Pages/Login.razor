@@ -1,0 +1,43 @@
+@page "/login"
+@attribute [AllowAnonymous]
+
+<div class="login-page">
+    <div class="login-card">
+        <div class="login-brand">
+            <img class="login-logo" src="/ash-logo.jpeg" alt="ASH Logo" />
+            <div>
+                <h1>ASH Inventory Login</h1>
+                <p>Applied Software House Inventory Management System</p>
+            </div>
+        </div>
+
+        @if (!string.IsNullOrWhiteSpace(Error))
+        {
+            <div class="alert error">@Error</div>
+        }
+
+        <form method="post" action="/auth/login" class="form-grid single">
+            <input type="hidden" name="returnUrl" value="@ReturnUrl" />
+
+            <label>
+                User Name
+                <input name="username" autocomplete="username" placeholder="Enter user name" required />
+            </label>
+
+            <label>
+                Password
+                <input name="password" type="password" autocomplete="current-password" placeholder="Enter password" required />
+            </label>
+
+            <button type="submit" class="btn primary full">Login</button>
+        </form>
+    </div>
+</div>
+
+@code {
+    [SupplyParameterFromQuery]
+    public string? Error { get; set; }
+
+    [SupplyParameterFromQuery]
+    public string? ReturnUrl { get; set; }
+}

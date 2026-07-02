@@ -1,0 +1,115 @@
+@using System.Security.Claims
+
+<nav class="sidebar">
+    <div class="brand">
+        <img class="brand-logo" src="/ash-logo.jpeg" alt="ASH Logo" />
+
+        <div class="brand-text">
+            <strong>Applied Software House</strong>
+            <span>Inventory Management System</span>
+        </div>
+    </div>
+
+    <AuthorizeView>
+        <Authorized Context="auth">
+
+            <div class="side-nav">
+
+
+
+                    <NavLink class="nav-link" href="/" Match="NavLinkMatch.All">
+                        <span class="nav-icon">📊</span>
+                        <span class="nav-text">Dashboard</span>
+                    </NavLink>
+
+
+
+                    <NavLink class="nav-link" href="/items">
+                        <span class="nav-icon">📦</span>
+                        <span class="nav-text">Items</span>
+                    </NavLink>
+
+                    <NavLink class="nav-link" href="/projects">
+                        <span class="nav-icon">🏗️</span>
+                        <span class="nav-text">Projects</span>
+                    </NavLink>
+
+                    <NavLink class="nav-link" href="/users">
+                        <span class="nav-icon">👤</span>
+                        <span class="nav-text">Users</span>
+                    </NavLink>
+
+                    <NavLink class="nav-link" href="/workers">
+                        <span class="nav-icon">👷</span>
+                        <span class="nav-text">Workers</span>
+                    </NavLink>
+
+
+
+
+                    <NavLink class="nav-link" href="/purchases">
+                        <span class="nav-icon">➕</span>
+                        <span class="nav-text">Purchase Entry</span>
+                    </NavLink>
+
+                    <NavLink class="nav-link" href="/issues">
+                        <span class="nav-icon">➖</span>
+                        <span class="nav-text">Issue Entry</span>
+                    </NavLink>
+
+                    <NavLink class="nav-link" href="/returns">
+                        <span class="nav-icon">↩️</span>
+                        <span class="nav-text">Return Entry</span>
+                    </NavLink>
+
+
+
+                    <NavLink class="nav-link" href="/reports">
+                        <span class="nav-icon">📑</span>
+                        <span class="nav-text">Reports</span>
+                    </NavLink>
+
+            </div>
+
+            <div class="sidebar-footer">
+                <div class="signed-in">
+                    <div class="user-avatar">
+                        @GetInitials(auth.User.Identity?.Name)
+                    </div>
+
+                    <div class="user-info">
+                        <strong>@auth.User.Identity?.Name</strong>
+                        <span>@auth.User.FindFirst(ClaimTypes.Role)?.Value</span>
+                    </div>
+                </div>
+
+                <a class="logout-link" href="/auth/logout">
+                    <span>⏻</span>
+                    <span>Logout</span>
+                </a>
+            </div>
+
+        </Authorized>
+    </AuthorizeView>
+</nav>
+
+@code {
+    private static string GetInitials(string? name)
+    {
+        if (string.IsNullOrWhiteSpace(name))
+        {
+            return "U";
+        }
+
+        var parts = name
+            .Trim()
+            .Split(' ', StringSplitOptions.RemoveEmptyEntries);
+
+        if (parts.Length == 1)
+        {
+            return parts[0].Substring(0, 1).ToUpperInvariant();
+        }
+
+        return $"{parts[0][0]}{parts[^1][0]}".ToUpperInvariant();
+    }
+}

@@ -1,0 +1,184 @@
+@page "/workers"
+@attribute [Authorize(Roles = "Admin,Purchase,ProjectUser")]
+@inject InventoryService InventoryService
+@inject IJSRuntime JS
+
+<PageTitle>Workers</PageTitle>
+
+<div class="page-header">
+    <div>
+        <h1>Workers</h1>
+        <p>Create worker master records. CNIC duplicate is blocked automatically.</p>
+    </div>
+</div>
+
+@if (!string.IsNullOrWhiteSpace(message))
+{
+    <div class="alert @(success ? "success" : "error")">@message</div>
+}
+
+<div class="panel">
+    <div class="panel-header"><div><h2>@(editingWorkerId.HasValue ? "Edit Worker" : "Add Worker")</h2><p>Worker will be selected from Issue and Return screens.</p></div></div>
+
+    <EditForm Model="workerForm" OnValidSubmit="SaveWorkerAsync" class="form-grid">
+        <DataAnnotationsValidator />
+        <ValidationSummary />
+
+        <label>Worker Name<InputText class="input" @bind-Value="workerForm.WorkerName" /></label>
+        <label>Worker CNIC<InputText class="input" @bind-Value="workerForm.CNIC" placeholder="42101-1234567-1" /></label>
+        <label>Phone<InputText class="input" @bind-Value="workerForm.Phone" /></label>
+
+        <label>
+            Project
+            <InputSelect class="input" @bind-Value="workerForm.ProjectId">
+                <option value="0">Select project</option>
+                @foreach (var project in projects)
+                {
+                    <option value="@project.Id">@project.ProjectName</option>
+                }
+            </InputSelect>
+        </label>
+
+        @if (editingWorkerId.HasValue && isAdmin)
+        {
+            <label>
+                Status
+                <InputSelect class="input" @bind-Value="workerForm.IsActive">
+                    <option value="true">Active</option>
+                    <option value="false">Inactive</option>
+                </InputSelect>
+            </label>
+        }
+
+        <div class="form-actions">
+            @if (editingWorkerId.HasValue)
+            {
+                <button type="button" class="btn" @onclick="CancelEdit">Cancel Edit</button>
+            }
+            <button type="submit" class="btn primary">@(editingWorkerId.HasValue ? "Update Worker" : "Save Worker")</button>
+        </div>
+    </EditForm>
+</div>
+
+<div class="panel">
+    <div class="panel-header">
+        <div><h2>Worker List</h2><p>Search by worker name or CNIC.</p></div>
+        <form class="search-row" @onsubmit="LoadWorkersAsync" @onsubmit:preventDefault="true">
+            <input class="input" placeholder="Search worker..." @bind="search" @bind:event="oninput" />
+            <button class="btn" type="submit">Search</button>
+        </form>
+    </div>
+
+    <div class="table-wrap">
+        <table class="data-table">
+            <thead>
+                <tr>
+                    <th>Worker Name</th><th>CNIC</th><th>Phone</th><th>Project</th><th>Status</th>
+                    @if (isAdmin)
+                    {
+                        <th class="action-col wide">Action</th>
+                    }
+                </tr>
+            </thead>
+            <tbody>
+                @foreach (var worker in workers)
+                {
+                    <tr>
+                        <td>@worker.WorkerName</td>
+                        <td>@worker.CNIC</td>
+                        <td>@worker.Phone</td>
+                        <td>@worker.Project?.ProjectName</td>
+                        <td>@(worker.IsActive ? "Active" : "Inactive")</td>
+                        @if (isAdmin)
+                        {
+                            <td class="action-col wide">
+                                <button type="button" class="btn small" @onclick="() => EditWorker(worker)">Edit</button>
+                                <button type="button" class="btn danger small" @onclick="() => DeleteWorkerAsync(worker.Id)">Delete</button>
+                            </td>
+                        }
+                    </tr>
+                }
+            </tbody>
+        </table>
+    </div>
+</div>
+
+@code {
+    private Worker workerForm = new();
+    private List<Project> projects = [];
+    private List<Worker> workers = [];
+    private string? search;
+    private string? message;
+    private bool success;
+    private bool isAdmin;
+    private int? editingWorkerId;
+
+    protected override async Task OnInitializedAsync()
+    {
+        var currentUser = await InventoryService.CurrentUserAsync();
+        isAdmin = currentUser.Role == AppRoles.Admin;
+        projects = await InventoryService.GetProjectsForCurrentUserAsync();
+        if (projects.Count == 1)
+        {
+            workerForm.ProjectId = projects[0].Id;
+        }
+        await LoadWorkersAsync();
+    }
+
+    private async Task LoadWorkersAsync()
+    {
+        workers = await InventoryService.GetWorkersAsync(search, take: 300);
+    }
+
+    private async Task SaveWorkerAsync()
+    {
+        if (editingWorkerId.HasValue)
+        {
+            if (!isAdmin)
+            {
+                success = false;
+                message = "Only admin can edit workers.";
+                return;
+            }
+
+            var confirmed = await JS.InvokeAsync<bool>("confirm", "Are you sure you want to update this worker?");
+            if (!confirmed) return;
+        }
+
+        var result = editingWorkerId.HasValue
+            ? await InventoryService.UpdateWorkerAsync(workerForm)
+            : await InventoryService.AddWorkerAsync(workerForm);
+
+        success = result.Success;
+        message = result.Message;
+        if (result.Success)
+        {
+            CancelEdit();
+            await LoadWorkersAsync();
+        }
+    }
+
+    private void EditWorker(Worker worker)
+    {
+        editingWorkerId = worker.Id;
+        workerForm = new Worker { Id = worker.Id, WorkerName = worker.WorkerName, CNIC = worker.CNIC, Phone = worker.Phone, ProjectId = worker.ProjectId, IsActive = worker.IsActive };
+        message = null;
+    }
+
+    private void CancelEdit()
+    {
+        editingWorkerId = null;
+        workerForm = new Worker { IsActive = true, ProjectId = projects.Count == 1 ? projects[0].Id : 0 };
+    }
+
+    private async Task DeleteWorkerAsync(int id)
+    {
+        var confirmed = await JS.InvokeAsync<bool>("confirm", "Are you sure you want to delete this worker?");
+        if (!confirmed) return;
+
+        var result = await InventoryService.DeleteWorkerAsync(id);
+        success = result.Success;
+        message = result.Message;
+        await LoadWorkersAsync();
+    }
+}

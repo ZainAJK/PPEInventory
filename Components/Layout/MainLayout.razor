@@ -1,0 +1,25 @@
+@inherits LayoutComponentBase
+
+<div class="app-shell">
+    <NavMenu />
+    <main class="main-area">
+        <header class="topbar">
+            <div>
+                <span class="eyebrow">Applied Software House</span>
+                <strong>Inventory Management System</strong>
+            </div>
+            <AuthorizeView>
+                <Authorized>
+                    <div class="user-chip">
+                        <span>@context.User.Identity?.Name</span>
+                        <small>@context.User.FindFirst(System.Security.Claims.ClaimTypes.Role)?.Value</small>
+                    </div>
+                </Authorized>
+            </AuthorizeView>
+        </header>
+
+        <section class="content">
+            @Body
+        </section>
+    </main>
+</div>

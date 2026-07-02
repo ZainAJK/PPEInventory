@@ -1,0 +1,271 @@
+@page "/purchases"
+@attribute [Authorize(Roles = "Admin,Purchase")]
+@inject InventoryService InventoryService
+@inject IJSRuntime JS
+
+<PageTitle>Purchase Entry</PageTitle>
+
+<div class="page-header">
+    <div>
+        <h1>Purchase Entry</h1>
+        <p>Add stock received against a specific project. Rate can change on every purchase.</p>
+    </div>
+</div>
+
+@if (!string.IsNullOrWhiteSpace(message))
+{
+    <div class="alert @(success ? "success" : "error")">@message</div>
+}
+
+<div class="panel">
+    <div class="panel-header">
+        <div>
+            <h2>@(editingPurchaseId.HasValue ? "Edit Purchase" : "New Purchase")</h2>
+            <p>Total amount is calculated as Quantity × Rate.</p>
+        </div>
+    </div>
+
+    <EditForm Model="purchaseForm" OnValidSubmit="SavePurchaseAsync" class="form-grid">
+        <DataAnnotationsValidator />
+        <ValidationSummary />
+
+        <label>
+            Date
+            <InputDate class="input" @bind-Value="purchaseForm.Date" />
+        </label>
+
+        <label class="span-2">
+            Item Title
+            <input class="input"
+                   list="purchase-item-list"
+                   placeholder="Type item code or title, then select item"
+                   value="@selectedItemText"
+                   @oninput="SearchItemsByTypingAsync"
+                   @onchange="SelectTypedItemAsync" />
+            <datalist id="purchase-item-list">
+                @foreach (var item in itemOptions)
+                {
+                    <option value="@GetItemDisplay(item)"></option>
+                }
+            </datalist>
+        </label>
+
+        <label>
+            Project
+            <InputSelect class="input" @bind-Value="purchaseForm.ProjectId">
+                <option value="0">Select project</option>
+                @foreach (var project in projects)
+                {
+                    <option value="@project.Id">@project.ProjectName</option>
+                }
+            </InputSelect>
+        </label>
+
+        <label>
+            Quantity
+            <InputNumber class="input" @bind-Value="purchaseForm.Quantity" />
+        </label>
+
+        <label>
+            Rate
+            <InputNumber class="input" @bind-Value="purchaseForm.Rate" />
+        </label>
+
+        <label>
+            Price / Total
+            <input class="input readonly" readonly value="@((purchaseForm.Quantity * purchaseForm.Rate).ToString("N2"))" />
+        </label>
+
+        <div class="form-actions">
+            @if (editingPurchaseId.HasValue)
+            {
+                <button type="button" class="btn" @onclick="CancelEditAsync">Cancel Edit</button>
+            }
+            <button type="submit" class="btn primary">@(editingPurchaseId.HasValue ? "Update Purchase" : "Save Purchase")</button>
+        </div>
+    </EditForm>
+</div>
+
+<div class="panel">
+    <div class="panel-header">
+        <div>
+            <h2>Recent Purchases</h2>
+            <p>Latest 200 purchase entries.</p>
+        </div>
+    </div>
+
+    <div class="table-wrap">
+        <table class="data-table">
+            <thead>
+                <tr>
+                    <th>Date</th>
+                    <th>Project</th>
+                    <th>Code</th>
+                    <th>Item</th>
+                    <th class="num">Quantity</th>
+                    <th class="num">Rate</th>
+                    <th class="num">Total</th>
+                    @if (isAdmin)
+                    {
+                        <th class="action-col wide">Action</th>
+                    }
+                </tr>
+            </thead>
+            <tbody>
+                @foreach (var entry in purchaseEntries)
+                {
+                    <tr>
+                        <td>@entry.Date.ToString("dd-MMM-yyyy")</td>
+                        <td>@entry.Project?.ProjectName</td>
+                        <td>@entry.Item?.ItemCode</td>
+                        <td>@entry.Item?.ItemTitle</td>
+                        <td class="num">@entry.Quantity.ToString("N2")</td>
+                        <td class="num">@entry.Rate.ToString("N2")</td>
+                        <td class="num">@entry.Total.ToString("N2")</td>
+                        @if (isAdmin)
+                        {
+                            <td class="action-col wide">
+                                <button type="button" class="btn small" @onclick="() => EditPurchase(entry)">Edit</button>
+                                <button type="button" class="btn danger small" @onclick="() => DeletePurchaseAsync(entry.Id)">Delete</button>
+                            </td>
+                        }
+                    </tr>
+                }
+            </tbody>
+        </table>
+    </div>
+</div>
+
+@code {
+    private PurchaseEntry purchaseForm = new() { Date = DateTime.Today };
+    private List<InventoryItem> itemOptions = [];
+    private List<Project> projects = [];
+    private List<PurchaseEntry> purchaseEntries = [];
+    private string selectedItemText = string.Empty;
+    private string? message;
+    private bool success;
+    private bool isAdmin;
+    private int? editingPurchaseId;
+
+    protected override async Task OnInitializedAsync()
+    {
+        var currentUser = await InventoryService.CurrentUserAsync();
+        isAdmin = currentUser.Role == AppRoles.Admin;
+        projects = await InventoryService.GetProjectsForCurrentUserAsync();
+        purchaseEntries = await InventoryService.GetPurchaseEntriesAsync();
+
+        if (projects.Count == 1)
+        {
+            purchaseForm.ProjectId = projects[0].Id;
+        }
+
+        itemOptions = await InventoryService.GetItemsAsync(null, 100);
+    }
+
+    private async Task SearchItemsByTypingAsync(ChangeEventArgs e)
+    {
+        selectedItemText = e.Value?.ToString() ?? string.Empty;
+        itemOptions = await InventoryService.GetItemsAsync(selectedItemText, 150);
+        await SetSelectedItemIfMatchedAsync();
+    }
+
+    private async Task SelectTypedItemAsync(ChangeEventArgs e)
+    {
+        selectedItemText = e.Value?.ToString() ?? string.Empty;
+        await SetSelectedItemIfMatchedAsync();
+    }
+
+    private async Task SetSelectedItemIfMatchedAsync()
+    {
+        var selectedItem = itemOptions.FirstOrDefault(x => GetItemDisplay(x).Equals(selectedItemText, StringComparison.OrdinalIgnoreCase));
+        selectedItem ??= await InventoryService.FindItemFromInputAsync(selectedItemText);
+
+        if (selectedItem is not null)
+        {
+            purchaseForm.ItemId = selectedItem.Id;
+            selectedItemText = GetItemDisplay(selectedItem);
+            if (!itemOptions.Any(x => x.Id == selectedItem.Id))
+            {
+                itemOptions.Insert(0, selectedItem);
+            }
+        }
+        else
+        {
+            purchaseForm.ItemId = 0;
+        }
+    }
+
+    private static string GetItemDisplay(InventoryItem item) => $"{item.ItemCode} - {item.ItemTitle} ({item.Unit})";
+
+    private async Task SavePurchaseAsync()
+    {
+        await SetSelectedItemIfMatchedAsync();
+        purchaseForm.Total = purchaseForm.Quantity * purchaseForm.Rate;
+
+        if (editingPurchaseId.HasValue)
+        {
+            var confirmed = await JS.InvokeAsync<bool>("confirm", "Are you sure you want to update this purchase entry?");
+            if (!confirmed) return;
+        }
+
+        var result = editingPurchaseId.HasValue
+            ? await InventoryService.UpdatePurchaseEntryAsync(purchaseForm)
+            : await InventoryService.AddPurchaseAsync(purchaseForm);
+
+        success = result.Success;
+        message = result.Message;
+
+        if (result.Success)
+        {
+            var selectedProjectId = purchaseForm.ProjectId;
+            await ResetFormAsync(selectedProjectId);
+            purchaseEntries = await InventoryService.GetPurchaseEntriesAsync();
+        }
+    }
+
+    private void EditPurchase(PurchaseEntry entry)
+    {
+        editingPurchaseId = entry.Id;
+        purchaseForm = new PurchaseEntry
+        {
+            Id = entry.Id,
+            Date = entry.Date,
+            ItemId = entry.ItemId,
+            ProjectId = entry.ProjectId,
+            Quantity = entry.Quantity,
+            Rate = entry.Rate,
+            Total = entry.Total
+        };
+        selectedItemText = entry.Item is null ? string.Empty : GetItemDisplay(entry.Item);
+        if (entry.Item is not null && !itemOptions.Any(x => x.Id == entry.ItemId))
+        {
+            itemOptions.Insert(0, entry.Item);
+        }
+        message = null;
+    }
+
+    private async Task CancelEditAsync()
+    {
+        var selectedProjectId = projects.Count == 1 ? projects[0].Id : 0;
+        await ResetFormAsync(selectedProjectId);
+    }
+
+    private async Task ResetFormAsync(int projectId)
+    {
+        editingPurchaseId = null;
+        purchaseForm = new PurchaseEntry { Date = DateTime.Today, ProjectId = projectId };
+        selectedItemText = string.Empty;
+        itemOptions = await InventoryService.GetItemsAsync(null, 100);
+    }
+
+    private async Task DeletePurchaseAsync(int id)
+    {
+        var confirmed = await JS.InvokeAsync<bool>("confirm", "Are you sure you want to delete this purchase entry?");
+        if (!confirmed) return;
+
+        var result = await InventoryService.DeletePurchaseEntryAsync(id);
+        success = result.Success;
+        message = result.Message;
+        purchaseEntries = await InventoryService.GetPurchaseEntriesAsync();
+    }
+}
